@@ -49,3 +49,24 @@
 
 **Примечания для пользователя:**
 - Контрольная точка пройдена. Можно переходить к Этапу 2 (Zustand-стор).
+
+### Этап 2. Zustand-стор (глобальное состояние)
+**Дата:** 2026-07-30
+
+**Цель:** Создать единое хранилище состояния всего приложения.
+
+**Изменения:**
+- Создан `src/store/useAppStore.ts`:
+  - Состояние: `messages`, `streamingResponse`, `isStreaming`, `error`
+  - Действия: `addMessage`, `updateStreamingResponse`, `finishStreaming`, `setError`, `clearError`, `resetChat`
+
+**Результаты тестирования:**
+- `npm run build` — успешно, TypeScript ошибок нет.
+
+**Проблемы:** Нет.
+
+**Коммиты:**
+- `e4beb04` feat: implement Zustand store with messages and streaming state
+
+**Примечания для пользователя:**
+- Контрольная точка пройдена. Можно переходить к Этапу 3 (бэкенд-роут `/api/chat` с заглушкой стриминга).
