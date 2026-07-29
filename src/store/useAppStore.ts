@@ -1,0 +1,79 @@
+import { create } from 'zustand';
+import { Message, Pose } from '@/types';
+
+interface StreamingState {
+  speech: string;
+  code: string;
+  pose: Pose;
+}
+
+interface AppState {
+  messages: Message[];
+  streamingResponse: StreamingState | null;
+  isStreaming: boolean;
+  error: string | null;
+
+  addMessage: (message: Message) => void;
+  updateStreamingResponse: (chunk: Partial<StreamingState>) => void;
+  finishStreaming: () => void;
+  setError: (error: string | null) => void;
+  clearError: () => void;
+  resetChat: () => void;
+}
+
+export const useAppStore = create<AppState>((set) => ({
+  messages: [],
+  streamingResponse: null,
+  isStreaming: false,
+  error: null,
+
+  addMessage: (message) =>
+    set((state) => ({ messages: [...state.messages, message] })),
+
+  updateStreamingResponse: (chunk) =>
+    set((state) => {
+      if (!state.streamingResponse) {
+        return {
+          streamingResponse: {
+            speech: chunk.speech ?? '',
+            code: chunk.code ?? '',
+            pose: chunk.pose ?? 'idle',
+          },
+          isStreaming: true,
+        };
+      }
+      return {
+        streamingResponse: {
+          speech: chunk.speech ?? state.streamingResponse.speech,
+          code: chunk.code ?? state.streamingResponse.code,
+          pose: chunk.pose ?? state.streamingResponse.pose,
+        },
+      };
+    }),
+
+  finishStreaming: () =>
+    set((state) => {
+      if (!state.streamingResponse) return state;
+      const newMessage: Message = {
+        role: 'assistant',
+        content: state.streamingResponse.speech,
+      };
+      return {
+        messages: [...state.messages, newMessage],
+        streamingResponse: null,
+        isStreaming: false,
+      };
+    }),
+
+  setError: (error) => set({ error, isStreaming: false }),
+
+  clearError: () => set({ error: null }),
+
+  resetChat: () =>
+    set({
+      messages: [],
+      streamingResponse: null,
+      isStreaming: false,
+      error: null,
+    }),
+}));
