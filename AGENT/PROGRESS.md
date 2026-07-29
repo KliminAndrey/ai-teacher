@@ -96,3 +96,28 @@
 
 **Примечания для пользователя:**
 - Контрольная точка пройдена. Можно переходить к Этапу 4 (хук `useChatStream`).
+
+### Этап 4. Хук `useChatStream`
+**Дата:** 2026-07-30
+
+**Цель:** Создать кастомный хук для отправки сообщений на `/api/chat`, получения стрима и обновления стора.
+
+**Изменения:**
+- Создан `src/hooks/useChatStream.ts`:
+  - Использует `useObject` из `@ai-sdk/react` с `TeacherResponseSchema`.
+  - `sendMessage(content)` — добавляет сообщение пользователя в стор и вызывает `submit` на API.
+  - `useEffect` синхронизирует `object` → `updateStreamingResponse` в сторе.
+  - `useEffect` синхронизирует `error` → `setError` в сторе.
+  - `onFinish` вызывает `finishStreaming()`.
+  - Возвращает `{ sendMessage, isStreaming, error }`.
+
+**Результаты тестирования:**
+- `npm run build` — успешно, ошибок нет.
+
+**Проблемы:** Нет.
+
+**Коммиты:**
+- `cb054c6` feat: add useChatStream hook for sending messages and handling streaming
+
+**Примечания для пользователя:**
+- Контрольная точка пройдена. Можно переходить к Этапу 5 (MainLayout и адаптив).
