@@ -3,7 +3,7 @@ import { Message, Pose } from '@/types';
 
 interface StreamingState {
   speech: string;
-  code: string;
+  codeBlock: string;
   pose: Pose;
 }
 
@@ -36,7 +36,7 @@ export const useAppStore = create<AppState>((set) => ({
         return {
           streamingResponse: {
             speech: chunk.speech ?? '',
-            code: chunk.code ?? '',
+            codeBlock: chunk.codeBlock ?? '',
             pose: chunk.pose ?? 'idle',
           },
           isStreaming: true,
@@ -45,7 +45,7 @@ export const useAppStore = create<AppState>((set) => ({
       return {
         streamingResponse: {
           speech: chunk.speech ?? state.streamingResponse.speech,
-          code: chunk.code ?? state.streamingResponse.code,
+          codeBlock: chunk.codeBlock ?? state.streamingResponse.codeBlock,
           pose: chunk.pose ?? state.streamingResponse.pose,
         },
       };
