@@ -23,6 +23,15 @@ export async function POST(req: NextRequest) {
 
     log.debug({ messageCount: messages.length }, 'Processing chat request');
 
+    const lastUserMsg = messages.filter((m: { role: string }) => m.role === 'user').pop();
+    log.info(
+      {
+        messageCount: messages.length,
+        lastUserMessage: lastUserMsg?.content?.slice(0, 500),
+      },
+      'Chat request: user message received'
+    );
+
     const stream = await callGroq(messages, SYSTEM_PROMPT);
 
     log.info('Groq API call successful, returning stream');

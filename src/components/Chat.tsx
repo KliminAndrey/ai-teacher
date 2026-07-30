@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { useChatStream } from '@/hooks/useChatStream';
 import { ChatMessage } from '@/components/ChatMessage';
-import { logInfo } from '@/lib/clientLogger';
+import { logInfo, logDebug } from '@/lib/clientLogger';
 
 export function Chat() {
   const [input, setInput] = useState('');
@@ -21,6 +21,14 @@ export function Chat() {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
   }, [messages, streamingResponse?.speech]);
+
+  useEffect(() => {
+    if (streamingResponse?.speech) {
+      logDebug('Chat: rendering streaming speech', {
+        speechLength: streamingResponse.speech.length,
+      });
+    }
+  }, [streamingResponse?.speech]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

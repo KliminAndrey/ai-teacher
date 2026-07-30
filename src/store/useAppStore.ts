@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { Message, Pose } from '@/types';
-import { logDebug } from '@/lib/clientLogger';
+import { logDebug, logInfo } from '@/lib/clientLogger';
 
 interface StreamingState {
   speech: string;
@@ -36,8 +36,9 @@ export const useAppStore = create<AppState>((set) => ({
   updateStreamingResponse: (chunk) =>
     set((state) => {
       if (!state.streamingResponse) {
-        logDebug('Store: updateStreamingResponse (init)', {
-          speech: chunk.speech?.slice(0, 50),
+        logInfo('Store: streamingResponse initialized', {
+          speech: chunk.speech?.slice(0, 100),
+          codeBlock: chunk.codeBlock?.slice(0, 100),
           pose: chunk.pose,
         });
         return {
@@ -49,8 +50,10 @@ export const useAppStore = create<AppState>((set) => ({
           isStreaming: true,
         };
       }
-      logDebug('Store: updateStreamingResponse (update)', {
+      logDebug('Store: updateStreamingResponse', {
         speech: chunk.speech?.slice(0, 50),
+        pose: chunk.pose,
+        hasCodeBlock: !!chunk.codeBlock,
       });
       return {
         streamingResponse: {
@@ -68,7 +71,11 @@ export const useAppStore = create<AppState>((set) => ({
         role: 'assistant',
         content: state.streamingResponse.speech,
       };
-      logDebug('Store: finishStreaming', { speechLength: newMessage.content.length });
+      logInfo('Store: finishStreaming', {
+        speechLength: newMessage.content.length,
+        codeBlockLength: state.streamingResponse.codeBlock.length,
+        pose: state.streamingResponse.pose,
+      });
       return {
         messages: [...state.messages, newMessage],
         streamingResponse: null,

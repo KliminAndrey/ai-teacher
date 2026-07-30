@@ -98,7 +98,10 @@ export async function callGroq(
           }
         }
 
-        log.debug({ tokenCount, rawLength: fullContent.length }, 'Raw Groq content accumulated');
+        log.info(
+          { tokenCount, rawLength: fullContent.length, rawContent: fullContent.slice(0, 3000) },
+          'Groq: raw response accumulated'
+        );
 
         let pose = 'idle';
         let speech = '';
@@ -120,14 +123,28 @@ export async function callGroq(
           if (codeNormal) codeBlock = codeNormal[1];
         }
 
+        log.info(
+          {
+            pose,
+            speechStart: speech.slice(0, 100),
+            speechLength: speech.length,
+            codeBlockLength: codeBlock.length,
+            codeBlockStart: codeBlock.slice(0, 200),
+          },
+          'Groq: fields extracted via regex'
+        );
+
         const result = JSON.stringify({ pose, speech, codeBlock });
 
-        log.debug({ jsonLength: result.length }, 'Groq response extracted and normalized');
+        log.info({ jsonContent: result.slice(0, 1500) }, 'Groq: final normalized JSON');
 
         controller.enqueue(result);
         controller.close();
       } catch (error) {
-        log.error({ err: error, raw: fullContent.slice(0, 500) }, 'Failed to process Groq response');
+        log.error(
+          { err: error, raw: fullContent.slice(0, 2000) },
+          'Failed to process Groq response'
+        );
         controller.error(error);
       }
     },

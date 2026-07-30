@@ -27,6 +27,11 @@ export function useChatStream() {
       abortRef.current = controller;
 
       try {
+        logInfo('Sending to API', {
+          content: content.slice(0, 500),
+          messageCount: currentMessages.length,
+        });
+
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -50,12 +55,20 @@ export function useChatStream() {
 
           accumulated += decoder.decode(value, { stream: true });
 
+          logDebug('Stream chunk', {
+            chunkLength: value.length,
+            accumulatedLength: accumulated.length,
+          });
+
           try {
             const parsed = JSON.parse(accumulated) as TeacherResponse;
             parseCount++;
-            logDebug('Chat: JSON parsed', {
-              count: parseCount,
-              speechLen: parsed.speech?.length ?? 0,
+            logInfo('Response JSON parsed', {
+              parseCount,
+              speech: parsed.speech?.slice(0, 100),
+              pose: parsed.pose,
+              hasCodeBlock: !!parsed.codeBlock && parsed.codeBlock.length > 0,
+              codeBlockLength: parsed.codeBlock?.length ?? 0,
             });
             useAppStore.getState().updateStreamingResponse({
               speech: parsed.speech,
@@ -63,13 +76,17 @@ export function useChatStream() {
               codeBlock: parsed.codeBlock,
             });
           } catch {
-            // partial JSON — ещё не готов, ждём следующих токенов
+            logWarn('JSON parse failed', {
+              accumulatedLength: accumulated.length,
+              accumulatedEnd: accumulated.slice(-100),
+            });
           }
         }
 
-        logInfo('Chat: stream finished', {
+        logInfo('Stream finished', {
           parseCount,
           totalChars: accumulated.length,
+          accumulatedContent: accumulated.slice(0, 500),
         });
         useAppStore.getState().finishStreaming();
       } catch (err: unknown) {

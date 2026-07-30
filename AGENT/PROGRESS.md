@@ -332,8 +332,59 @@
 - `src/lib/llm-client.ts` — полная замена секции нормализации (удалено: stripping fences, `\n`-replacement, regex-sanitization; добавлена функция извлечения трёх полей через regex).
 
 **Коммиты:**
-- (будет создан после подтверждения пользователем)
+- `4d8092e` fix: replace JSON.parse with manual field extraction for Groq responses
 
 **Примечания для пользователя:**
 - Фикс протестирован через curl. Можно проверять в браузере.
 - `jsonrepair` (установлен ранее) не пригодился — удаление пакета опционально.
+
+### Улучшение логирования: pino в файл + полная картина запрос-ответ
+**Дата:** 2026-07-31
+
+**Цель:** All-server и клиентское логирование, чтобы я (агент) мог читать вопрос пользователя, сырой ответ Groq и результат нормализации в любом режиме запуска.
+
+**Изменения:**
+
+1. **`src/lib/logger.ts`** — pino multistream:
+   - Поток 1: файл `/tmp/ai-teacher.log`, уровень `debug` (всегда, любой `NODE_ENV`).
+   - Поток 2: `pino-pretty` в dev/`process.stdout` в prod (уровень `info`).
+
+2. **`src/instrumentation.ts`** — очистка `/tmp/ai-teacher.log` при старте через `writeFileSync`.
+
+3. **`src/app/api/chat/route.ts`** — после `req.json()`: `log.info` с `lastUserMessage` (последнее сообщение пользователя, 500 символов).
+
+4. **`src/lib/llm-client.ts`** — три `log.info` на этапах обработки:
+   - `'Groq: raw response accumulated'` — `rawContent` (первые 3000 символов сырого ответа Groq).
+   - `'Groq: fields extracted via regex'` — `pose`, `speechStart`, `speechLength`, `codeBlockLength`, `codeBlockStart`.
+   - `'Groq: final normalized JSON'` — `jsonContent` (первые 1500 символов).
+   - В `catch` расширен `raw` до 2000 символов.
+
+5. **`src/hooks/useChatStream.ts`**:
+   - `logInfo('Sending to API')` — полный текст запроса (500 символов).
+   - `logDebug('Stream chunk')` — размер каждого чанка и накопленная длина.
+   - `logInfo('Response JSON parsed')` — `parseCount`, `speech`, `pose`, `hasCodeBlock`, `codeBlockLength`.
+   - `logWarn('JSON parse failed')` — длина и последние 100 символов накопленного буфера.
+   - `logInfo('Stream finished')` — `parseCount`, `totalChars`, `accumulatedContent` (500 символов).
+
+6. **`src/store/useAppStore.ts`** — `logInfo` при инициализации `streamingResponse` и `finishStreaming` (с длиной speech/codeBlock).
+
+7. **`src/components/Chat.tsx`** — `useEffect` с `logDebug('Chat: rendering streaming speech')`.
+
+**Результаты тестирования:**
+- `npm run build` — успешно (одно предупреждение: `fs` в `instrumentation.ts` не поддерживается в Edge Runtime — игнорируется, т.к. роут Node.js).
+- `curl` на бинарный поиск — файл `/tmp/ai-teacher.log` содержит:
+  - `"lastUserMessage":"напиши код на python для бинарного поиска"`
+  - `"rawContent":"\`\`\`json\n{\n  \"pose\"..."` (сырой ответ Groq с фенсами и `"""`)
+  - `"pose":"pointing","speechLength":137,"codeBlockLength":544"`
+  - `"jsonContent":"{\"pose\":\"pointing\"..."` (финальный валидный JSON)
+
+**Проблемы:**
+- Сервер (PID 34233) висел с 01:40 со старой сборкой → новый код не подхватывался. Пришлось убить и перезапустить.
+- `npm run start 3000` (без `-p`) интерпретирует `3000` как путь к папке проекта, а не порт. Правильно: `npx next start -p 3000`.
+
+**Коммиты:**
+- (будет создан)
+
+**Примечания для пользователя:**
+- `cat /tmp/ai-teacher.log` покажет полную картину каждого запроса. Я смогу читать этот файл.
+- В браузере (F12 → Console) будут `[client][INFO]` логи с `parseCount`, `speech`, `codeBlockLength`.

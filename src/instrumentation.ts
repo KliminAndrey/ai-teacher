@@ -1,3 +1,4 @@
+import { writeFileSync } from 'fs';
 import { logger } from '@/lib/logger';
 
 export async function onRequestError(
@@ -9,5 +10,11 @@ export async function onRequestError(
 }
 
 export function register() {
+  try {
+    writeFileSync('/tmp/ai-teacher.log', '');
+    logger.info('Log file /tmp/ai-teacher.log cleared for new session');
+  } catch {
+    logger.warn('Could not clear /tmp/ai-teacher.log');
+  }
   logger.info('Instrumentation registered');
 }
