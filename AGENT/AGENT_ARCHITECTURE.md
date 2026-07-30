@@ -111,12 +111,13 @@ export type TeacherResponse = {
 ```typescript
 interface AppState {
   messages: Message[];                           // полная история чата
-  streamingResponse: Omit<TeacherResponse, 'pose'> & { pose: Pose } | null; // текущий стрим
+  streamingResponse: { speech: string; codeBlock: string; pose: Pose } | null; // текущий стрим
+  lastCodeBlock: string;                         // codeBlock из последнего стрима (не обнуляется при finishStreaming)
   isStreaming: boolean;                          // идёт ли стрим
   error: string | null;                          // ошибка (если есть)
 }
 ```
-Примечание: `streamingResponse` может быть `null`, когда стрима нет. Когда идёт стрим, мы обновляем его поля по мере поступления данных.
+Примечание: `streamingResponse` может быть `null`, когда стрима нет. Когда идёт стрим, мы обновляем его поля по мере поступления данных. `lastCodeBlock` — fallback для Board.tsx: `finishStreaming` копирует туда `codeBlock` перед обнулением `streamingResponse`, и очищается при старте нового стрима через `clearLastCodeBlock()`.
 
 ---
 
@@ -136,14 +137,11 @@ interface AppState {
 Мы передаём **всю историю**, чтобы модель видела контекст диалога. В будущем, если история станет слишком длинной, мы сможем обрезать её, но пока это не требуется.
 
 ### 4.2. Выходные данные (стриминг)
-Ответ возвращается в виде стрима **объектов `TeacherResponse`** (по частям). Благодаря `streamObject` и Zod каждый чанк – это валидный JSON-объект (пусть и неполный, но SDK собирает его и выдаёт уже готовые цельные объекты). Пример того, что приходит клиенту:
+Сервер накапливает **весь ответ** Groq (SSE-чанки с токенами), затем через регулярные выражения извлекает три поля (`pose`, `speech`, `codeBlock`), собирает валидный JSON и отправляет его клиенту **одним чанком**. Формат ответа:
+```json
+{"pose":"thinking","speech":"Функция — это блок кода...","codeBlock":"def greet(): ..."}
 ```
-{"pose":"thinking","speech":"Фу","code":""}
-{"pose":"thinking","speech":"Функци","code":""}
-...
-{"pose":"pointing","speech":"Функция — это блок кода, который...","code":"def greet(): ..."}
-```
-Каждый такой объект отправляется клиенту по мере генерации. Клиент (фронт) обновляет `streamingResponse` новым объектом, заменяя предыдущий.
+Клиент получает этот JSON через `fetch` + `ReadableStream.getReader()`, выполняет `JSON.parse` и однократно вызывает `updateStreamingResponse`. Никакого частичного строгинга на клиенте нет — весь ответ приходит целиком, как только модель закончила генерацию.
 
 ### 4.3. Обработка ошибок
 Если на бэкенде происходит ошибка (например, нет ключа, сетевой сбой, модель вернула невалидный JSON), мы возвращаем в стриме специальное сообщение с текстом ошибки, либо прерываем стрим с соответствующим HTTP-статусом. Клиент должен отловить ошибку и показать сообщение в чате.
@@ -171,9 +169,9 @@ interface AppState {
 ### 5.3. `Board.tsx`
 - **Роль:** отображение кода.
 - **Что делает:**
-  - Подписывается на `streamingResponse.codeBlock`.
+  - Подписывается на `streamingResponse.codeBlock` и `lastCodeBlock`.
+  - `const codeBlock = streamingResponse?.codeBlock ?? lastCodeBlock` — сначала читает из активного стрима, если стрима нет — из последнего сохранённого (чтобы код не пропадал после `finishStreaming`).
   - Если поле есть и непустое, показывает код внутри тега `<pre><code>`.
-  - На первых этапах без подсветки, позже добавим `react-syntax-highlighter`.
   - Если код пустой, показывает заглушку (например, «Здесь будет код»).
 
 ### 5.4. `Chat.tsx`
@@ -269,7 +267,7 @@ export const useAppStore = create<AppState>((set) => ({
 ## 7. Взаимодействие с Groq (LLM)
 
 ### 7.1. Формирование запроса
-В `lib/llm-client.ts` мы пишем функцию `callGroq(messages: Message[], systemPrompt: string)`, которая:
+В `lib/llm-client.ts` находится функция `callGroq(messages: Message[], systemPrompt: string)`, которая:
 1. Формирует массив `messages` для Groq: сначала системное сообщение, затем история диалога.
 2. Отправляет POST-запрос на `https://api.groq.com/openai/v1/chat/completions` с телом:
    ```json
@@ -281,21 +279,23 @@ export const useAppStore = create<AppState>((set) => ({
      "stream": true
    }
    ```
-3. Использует `fetch` с заголовком `Authorization: Bearer ${process.env.GROQ_API_KEY}`.
-4. Возвращает `ReadableStream` ответа (собственно стрим).
+3. Использует **`https` модуль Node.js** (не `fetch`) с заголовком `Authorization: Bearer ${process.env.GROQ_API_KEY}` — это стабильнее в данном окружении.
+4. Возвращает `ReadableStream<string>` (кастомный, не из Vercel AI SDK).
 
 **Аналогия в Python:** это похоже на вызов `requests.post(url, json=payload, stream=True)` с последующим чтением ответа по частям.
 
-### 7.2. Использование `streamObject` в `route.ts`
-В `app/api/chat/route.ts` мы принимаем `messages` из тела запроса, вызываем `callGroq` (которая возвращает стрим), а затем используем `streamObject` из `ai` для трансформации сырого стрима в валидные JSON-объекты, сверяя их с нашей Zod-схемой.
+### 7.2. Обработка ответа (без `streamObject`)
+Никакие инструменты Vercel AI SDK (`streamObject`, `useObject`) **не используются**. Весь ответ Groq обрабатывается вручную:
 
-**Этот процесс включает:**
-- Парсинг сырых чанков из стрима (которые могут быть в формате `data: {...}\n\n` как в Server-Sent Events).
-- Сборку частичного JSON (так как токены могут прийти в середине поля).
-- Валидацию по Zod-схеме, чтобы убедиться, что структура корректна.
-- Отправку готового валидного объекта клиенту.
+1. **Аккумуляция SSE:** сервер получает чанки в формате `data: {...}\n\n`, парсит строки, извлекает `delta.content` и накапливает в `fullContent`.
+2. **Regex-экстракция:** когда модель закончила генерацию, три поля извлекаются регулярками:
+   - `pose` — `/"pose":\s*"(idle|thinking|pointing)"/`
+   - `speech` — `/"speech":\s*"((?:[^"\\]|\\.)*)"/` (с заменой `\n` на пробел)
+   - `codeBlock` — сначала через `"""..."""` (тройные кавычки Python), fallback через обычную строку.
+3. **Сборка JSON:** `JSON.stringify({ pose, speech, codeBlock })` — результат отправляется клиенту **одним чанком**.
+4. Клиент парсит полученный JSON через `JSON.parse` и обновляет стор.
 
-Таким образом, на фронт приходят только те объекты, которые прошли валидацию. Если модель выдаёт некорректный JSON, мы можем перехватить ошибку и отправить клиенту специальное сообщение.
+Регулярный подход выбран из-за того, что модель иногда использует Python-тройные кавычки в `codeBlock`, что ломает `JSON.parse`.
 
 ---
 
@@ -312,8 +312,8 @@ export const useAppStore = create<AppState>((set) => ({
 1. Пользователь вводит текст в `Chat.tsx`.
 2. `Chat` вызывает `sendMessage` из хука `useChatStream`.
 3. Хук добавляет сообщение пользователя в стор (`addMessage`), устанавливает `isStreaming = true` и отправляет POST-запрос на `/api/chat` с массивом `messages`.
-4. Серверный `route.ts` принимает запрос, вызывает `callGroq` (через `llm-client.ts`) и использует `streamObject`, чтобы стримить ответ обратно.
-5. Клиентский `useObject` получает частичные объекты и вызывает `updateStreamingResponse` на каждой новой порции.
+4. Серверный `route.ts` принимает запрос, вызывает `callGroq` (через `llm-client.ts`). `llm-client` накапливает весь ответ Groq, извлекает поля через regex, формирует JSON и отдаёт одним чанком через `controller.enqueue`.
+5. Клиентский `useChatStream` (кастомный `fetch` + `ReadableStream.getReader()`) получает чанк, парсит JSON и вызывает `updateStreamingResponse`.
 6. Стор обновляется, что вызывает перерендер связанных компонентов: `Sprite` меняет позу, `Board` обновляет код, `Chat` показывает текущий текст.
 7. Когда стрим завершается, хук вызывает `finishStreaming`, которая добавляет финальное сообщение ассистента в `messages` и сбрасывает `streamingResponse`.
 8. `isStreaming` становится `false`, кнопка разблокируется.
@@ -326,7 +326,10 @@ export const useAppStore = create<AppState>((set) => ({
 
 ### 10.1. Серверное (pino)
 
-Файл `src/lib/logger.ts`. Использует `pino` + `pino-pretty` (в dev — цветной вывод, в production — чистый JSON для Vercel/Datadog).
+Файл `src/lib/logger.ts`. Использует `pino` + **multistream**:
+
+- Поток 1: **файл `/tmp/ai-teacher.log`**, уровень `debug` — всегда, в любом окружении. Содержит полную картину: сырой ответ Groq, извлечённые поля, финальный JSON, а также клиентские логи (запросы, ошибки парсинга).
+- Поток 2: **stdout**, уровень `info` — в dev `pino-pretty` (цветной), в production чистый JSON для Vercel.
 
 ```typescript
 import { getLogger } from '@/lib/logger';
@@ -335,7 +338,7 @@ log.info('Сообщение');
 log.error({ err }, 'Ошибка');
 ```
 
-Уровень: `debug` в development, `info` в production. Контекст (`requestId`, `module`) добавляется через `logger.child()`.
+`src/instrumentation.ts` — очищает `/tmp/ai-teacher.log` при старте сервера (динамический `import('fs')` внутри `register()`).
 
 ### 10.2. Клиентское (console)
 
