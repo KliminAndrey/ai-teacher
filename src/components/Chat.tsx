@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { useChatStream } from '@/hooks/useChatStream';
 import { ChatMessage } from '@/components/ChatMessage';
-import { logInfo, logError } from '@/lib/clientLogger';
+import { logInfo } from '@/lib/clientLogger';
 
 export function Chat() {
   const [input, setInput] = useState('');
@@ -41,6 +41,12 @@ export function Chat() {
           <ChatMessage
             message={{ role: 'assistant', content: streamingResponse.speech }}
           />
+        )}
+
+        {isStreaming && !streamingResponse && (
+          <div className="text-zinc-400 italic text-sm px-4">
+            Печатает...
+          </div>
         )}
 
         {error && (

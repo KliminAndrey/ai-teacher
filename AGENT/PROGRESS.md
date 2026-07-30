@@ -261,3 +261,35 @@
 - Этап 11 завершён. Логирование работает и на сервере, и на клиенте.
 - Баг стриминга исправлен — теперь `llm-client` отдаёт сырые токены, а `useObject` на клиенте корректно аккумулирует JSON.
 - Можно переходить к Этапу 12 (чистка и финальная отладка) и далее к деплою.
+
+### Баг: `useObject` несовместим с `createTextStreamResponse`
+**Дата:** 2026-07-30
+
+**Проблема:** После этапа 11 (логирование) при тестировании в браузере ответ не отображается — чат остаётся пустым после отправки сообщения.
+
+**Признаки (из логов `.next/dev/logs/next-development.log`):**
+
+```
+[client][INFO] Sending message "Как писать решето Эратосфена на Пайтон"
+[client][INFO] sendMessage called
+[client][DEBUG] Store: addMessage (role:user)
+← пауза ~2с (Groq отвечает) →
+[client][INFO] Stream finished, calling finishStreaming
+```
+
+Ключевые наблюдения:
+- **Нет** `[client][DEBUG] Object updated` — значит `useObject` ни разу не выдал валидный `object`.
+- **Нет** `[client][ERROR] useObject error` — ошибки тоже не было.
+- `Stream finished` вызван — стрим с сервера успешно завершился.
+- Но `finishStreaming()` видит `streamingResponse === null` (он никогда не заполнялся) → no-op → пустой чат.
+
+**Причина:** `useObject` (из `@ai-sdk/react`) ожидает на входе стрим в формате `streamObject` (с префиксами `0:`, `0:` перед JSON-порциями). `createTextStreamResponse` же шлёт сырой текст без этих префиксов. В результате `useObject` отбрасывает все данные — `object` всегда `null`.
+
+**План фикса:**
+1. Заменить `useObject` в `useChatStream.ts` на кастомную функцию: `fetch` + `ReadableStream.getReader()`.
+2. Читать чанки, аккумулировать текст, пробовать `JSON.parse()` на каждом чанке.
+3. При успешном парсинге вызывать `updateStreamingResponse`.
+4. Когда стрим закрыт — `finishStreaming()`.
+5. В `Chat.tsx` добавить индикатор «Печатает...» на время, пока JSON не собрался.
+6. `llm-client.ts` и `route.ts` не трогать — они работают корректно.
+7. `npm run build`, протестировать через curl, проверить логи.

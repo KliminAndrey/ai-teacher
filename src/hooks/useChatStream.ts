@@ -1,45 +1,16 @@
-import { useObject } from '@ai-sdk/react';
-import { useEffect, useCallback } from 'react';
-import { TeacherResponseSchema } from '@/lib/schemas';
+'use client';
+
+import { useCallback, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { Message } from '@/types';
+import { Message, TeacherResponse } from '@/types';
 import { logInfo, logError, logDebug, logWarn } from '@/lib/clientLogger';
 
 export function useChatStream() {
   const isStreaming = useAppStore((state) => state.isStreaming);
-
-  const addMessage = useAppStore((state) => state.addMessage);
-  const updateStreamingResponse = useAppStore(
-    (state) => state.updateStreamingResponse
-  );
-  const finishStreaming = useAppStore((state) => state.finishStreaming);
-  const setError = useAppStore((state) => state.setError);
-
-  const { submit, object, error, isLoading } = useObject({
-    api: '/api/chat',
-    schema: TeacherResponseSchema,
-    onFinish() {
-      logInfo('Stream finished, calling finishStreaming');
-      finishStreaming();
-    },
-  });
-
-  useEffect(() => {
-    if (error) {
-      logError('useObject error', error.message);
-      setError(error.message);
-    }
-  }, [error, setError]);
-
-  useEffect(() => {
-    if (object) {
-      logDebug('Object updated', { speech: (object as { speech?: string }).speech?.slice(0, 50) });
-      updateStreamingResponse(object);
-    }
-  }, [object, updateStreamingResponse]);
+  const abortRef = useRef<AbortController | null>(null);
 
   const sendMessage = useCallback(
-    (content: string) => {
+    async (content: string) => {
       if (isStreaming) {
         logWarn('sendMessage blocked: already streaming');
         return;
@@ -48,17 +19,75 @@ export function useChatStream() {
       logInfo('sendMessage called', { contentLength: content.length });
 
       const userMessage: Message = { role: 'user', content };
-      addMessage(userMessage);
+      useAppStore.getState().addMessage(userMessage);
 
       const currentMessages = useAppStore.getState().messages;
-      submit({ messages: currentMessages });
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: currentMessages }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(text || `HTTP ${res.status}`);
+        }
+
+        const reader = res.body!.getReader();
+        const decoder = new TextDecoder();
+        let accumulated = '';
+        let parseCount = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          accumulated += decoder.decode(value, { stream: true });
+
+          try {
+            const parsed = JSON.parse(accumulated) as TeacherResponse;
+            parseCount++;
+            logDebug('Chat: JSON parsed', {
+              count: parseCount,
+              speechLen: parsed.speech?.length ?? 0,
+            });
+            useAppStore.getState().updateStreamingResponse({
+              speech: parsed.speech,
+              pose: parsed.pose,
+              codeBlock: parsed.codeBlock,
+            });
+          } catch {
+            // partial JSON — ещё не готов, ждём следующих токенов
+          }
+        }
+
+        logInfo('Chat: stream finished', {
+          parseCount,
+          totalChars: accumulated.length,
+        });
+        useAppStore.getState().finishStreaming();
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          logWarn('Request aborted');
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Unknown error';
+        logError('Chat stream error', msg);
+        useAppStore.getState().setError(msg);
+      }
     },
-    [isStreaming, addMessage, submit]
+    [isStreaming]
   );
 
-  return {
-    sendMessage,
-    isStreaming: isStreaming || isLoading,
-    error,
-  };
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  return { sendMessage, isStreaming, cancel };
 }
