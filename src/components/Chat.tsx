@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { useChatStream } from '@/hooks/useChatStream';
 import { ChatMessage } from '@/components/ChatMessage';
+import { logInfo, logError } from '@/lib/clientLogger';
 
 export function Chat() {
   const [input, setInput] = useState('');
@@ -24,6 +25,7 @@ export function Chat() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isStreaming) return;
+    logInfo('Sending message', { content: input.trim().slice(0, 100) });
     sendMessage(input.trim());
     setInput('');
   };

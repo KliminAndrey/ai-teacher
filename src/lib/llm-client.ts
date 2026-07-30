@@ -1,10 +1,14 @@
 import https from 'https';
 import { Message } from '@/types';
+import { getLogger } from '@/lib/logger';
 
 export async function callGroq(
   messages: Message[],
   systemPrompt: string
 ): Promise<ReadableStream<string>> {
+  const log = getLogger({ module: 'llm-client' });
+  log.debug({ messageCount: messages.length }, 'Calling Groq API');
+
   const body = JSON.stringify({
     model: 'llama-3.3-70b-versatile',
     messages: [{ role: 'system', content: systemPrompt }, ...messages],
@@ -47,15 +51,17 @@ export async function callGroq(
     for await (const chunk of response.body) {
       errorText += chunk.toString();
     }
+    log.error({ status: response.status, errorText }, 'Groq API error');
     throw new Error(`Groq API error ${response.status}: ${errorText}`);
   }
+
+  log.debug('Groq API response received, streaming starts');
 
   const decoder = new TextDecoder();
   const reader = response.body[Symbol.asyncIterator]();
 
   let lineBuffer = '';
-  let jsonBuffer = '';
-  let lastParsedJson = '';
+  let tokenCount = 0;
 
   return new ReadableStream<string>({
     async start(controller) {
@@ -84,37 +90,20 @@ export async function callGroq(
               const content = parsed.choices?.[0]?.delta?.content ?? '';
               if (!content) continue;
 
-              jsonBuffer += content;
-
-              const parsedJson = tryParseJson(jsonBuffer);
-              if (parsedJson && jsonBuffer !== lastParsedJson) {
-                lastParsedJson = jsonBuffer;
-                controller.enqueue(jsonBuffer);
-              }
+              tokenCount++;
+              controller.enqueue(content);
             } catch {
-              // skip malformed SSE lines
+              log.warn({ line: trimmed.slice(0, 100) }, 'Malformed SSE JSON line');
             }
           }
         }
 
-        if (jsonBuffer && jsonBuffer !== lastParsedJson) {
-          controller.enqueue(jsonBuffer);
-        }
-
+        log.debug({ tokenCount }, 'Groq stream finished');
         controller.close();
       } catch (error) {
+        log.error({ err: error }, 'Groq stream reading error');
         controller.error(error);
       }
     },
   });
-}
-
-function tryParseJson(text: string): object | null {
-  try {
-    const obj = JSON.parse(text);
-    if (typeof obj === 'object' && obj !== null) return obj;
-    return null;
-  } catch {
-    return null;
-  }
 }

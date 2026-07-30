@@ -3,6 +3,7 @@ import { useEffect, useCallback } from 'react';
 import { TeacherResponseSchema } from '@/lib/schemas';
 import { useAppStore } from '@/store/useAppStore';
 import { Message } from '@/types';
+import { logInfo, logError, logDebug, logWarn } from '@/lib/clientLogger';
 
 export function useChatStream() {
   const isStreaming = useAppStore((state) => state.isStreaming);
@@ -18,25 +19,33 @@ export function useChatStream() {
     api: '/api/chat',
     schema: TeacherResponseSchema,
     onFinish() {
+      logInfo('Stream finished, calling finishStreaming');
       finishStreaming();
     },
   });
 
   useEffect(() => {
     if (error) {
+      logError('useObject error', error.message);
       setError(error.message);
     }
   }, [error, setError]);
 
   useEffect(() => {
     if (object) {
+      logDebug('Object updated', { speech: (object as { speech?: string }).speech?.slice(0, 50) });
       updateStreamingResponse(object);
     }
   }, [object, updateStreamingResponse]);
 
   const sendMessage = useCallback(
     (content: string) => {
-      if (isStreaming) return;
+      if (isStreaming) {
+        logWarn('sendMessage blocked: already streaming');
+        return;
+      }
+
+      logInfo('sendMessage called', { contentLength: content.length });
 
       const userMessage: Message = { role: 'user', content };
       addMessage(userMessage);

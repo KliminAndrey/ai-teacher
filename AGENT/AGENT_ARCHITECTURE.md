@@ -44,8 +44,10 @@ src/
 │   └── useMediaQuery.ts           # Определение ширины экрана (адаптив)
 │
 ├── lib/                           # Вспомогательные модули (серверные и клиентские)
-│   ├── llm-client.ts              # Вызов Groq через fetch (серверный)
-│   ├── prompts.ts                 # Системный промпт (пока заглушка)
+│   ├── llm-client.ts              # Вызов Groq через https (серверный)
+│   ├── logger.ts                  # Серверный логгер на базе pino (JSON-логи, pino-pretty в dev)
+│   ├── clientLogger.ts            # Клиентский логгер с префиксом [client] для фильтрации в консоли
+│   ├── prompts.ts                 # Системный промпт
 │   └── schemas.ts                 # Zod-схема для валидации JSON
 │
 ├── store/                         # Zustand-стор (глобальное состояние)
@@ -318,7 +320,37 @@ export const useAppStore = create<AppState>((set) => ({
 
 ---
 
-## 10. Ссылки на смежные файлы
+## 10. Логирование (pino)
+
+Логирование строится на двух уровнях:
+
+### 10.1. Серверное (pino)
+
+Файл `src/lib/logger.ts`. Использует `pino` + `pino-pretty` (в dev — цветной вывод, в production — чистый JSON для Vercel/Datadog).
+
+```typescript
+import { getLogger } from '@/lib/logger';
+const log = getLogger({ module: 'llm-client', requestId: '...' });
+log.info('Сообщение');
+log.error({ err }, 'Ошибка');
+```
+
+Уровень: `debug` в development, `info` в production. Контекст (`requestId`, `module`) добавляется через `logger.child()`.
+
+### 10.2. Клиентское (console)
+
+Файл `src/lib/clientLogger.ts`. Использует нативный `console` с префиксом `[client][LEVEL]` для фильтрации в браузере.
+
+```typescript
+import { logInfo, logError } from '@/lib/clientLogger';
+logInfo('Событие', { details });
+```
+
+**Правила безопасности:** никогда не логировать API-ключи, пароли и персональные данные.
+
+---
+
+## 11. Ссылки на смежные файлы
 
 - Подробный план разработки по этапам – в `AGENT_PLAN.md`.
 - Правила работы агента – в `AGENT_RULES.md`.
