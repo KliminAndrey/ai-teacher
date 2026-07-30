@@ -62,6 +62,7 @@ export async function callGroq(
 
   let lineBuffer = '';
   let tokenCount = 0;
+  let fullContent = '';
 
   return new ReadableStream<string>({
     async start(controller) {
@@ -87,23 +88,46 @@ export async function callGroq(
 
             try {
               const parsed = JSON.parse(data);
-              const content = (parsed.choices?.[0]?.delta?.content ?? '')
-                .replace(/\n/g, '\\n')
-                .replace(/\r/g, '\\r');
+              const content = parsed.choices?.[0]?.delta?.content ?? '';
               if (!content) continue;
-
               tokenCount++;
-              controller.enqueue(content);
+              fullContent += content;
             } catch {
               log.warn({ line: trimmed.slice(0, 100) }, 'Malformed SSE JSON line');
             }
           }
         }
 
-        log.debug({ tokenCount }, 'Groq stream finished');
+        log.debug({ tokenCount, rawLength: fullContent.length }, 'Raw Groq content accumulated');
+
+        let pose = 'idle';
+        let speech = '';
+        let codeBlock = '';
+
+        const poseMatch = fullContent.match(/"pose":\s*"(idle|thinking|pointing)"/);
+        if (poseMatch) pose = poseMatch[1];
+
+        const speechMatch = fullContent.match(/"speech":\s*"((?:[^"\\]|\\.)*)"/);
+        if (speechMatch) {
+          speech = speechMatch[1].replace(/\n/g, ' ').replace(/\r/g, '');
+        }
+
+        const codeTriple = fullContent.match(/"codeBlock":\s*"""([\s\S]*?)"""/);
+        if (codeTriple) {
+          codeBlock = codeTriple[1].replace(/\r/g, '');
+        } else {
+          const codeNormal = fullContent.match(/"codeBlock":\s*"((?:[^"\\]|\\.)*)"/);
+          if (codeNormal) codeBlock = codeNormal[1];
+        }
+
+        const result = JSON.stringify({ pose, speech, codeBlock });
+
+        log.debug({ jsonLength: result.length }, 'Groq response extracted and normalized');
+
+        controller.enqueue(result);
         controller.close();
       } catch (error) {
-        log.error({ err: error }, 'Groq stream reading error');
+        log.error({ err: error, raw: fullContent.slice(0, 500) }, 'Failed to process Groq response');
         controller.error(error);
       }
     },
