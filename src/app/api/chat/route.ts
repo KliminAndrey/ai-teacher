@@ -1,11 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createTextStreamResponse } from 'ai';
-
-const mockChunks: Array<Record<string, string>> = [
-  { pose: 'thinking', speech: 'Привет', codeBlock: '' },
-  { pose: 'thinking', speech: 'Привет, я', codeBlock: '' },
-  { pose: 'pointing', speech: 'Привет, я учитель', codeBlock: 'console.log("Hello")' },
-];
+import { callGroq } from '@/lib/llm-client';
+import { SYSTEM_PROMPT } from '@/lib/prompts';
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,24 +9,16 @@ export async function POST(req: NextRequest) {
     const { messages } = body;
 
     if (!Array.isArray(messages)) {
-      return new Response('Invalid request: messages must be an array', { status: 400 });
+      return new Response('Invalid request: messages must be an array', {
+        status: 400,
+      });
     }
 
-    let chunkIndex = 0;
-
-    const stream = new ReadableStream<string>({
-      async start(controller) {
-        for (const chunk of mockChunks) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
-          controller.enqueue(JSON.stringify(chunk));
-          chunkIndex++;
-        }
-        controller.close();
-      },
-    });
-
+    const stream = await callGroq(messages, SYSTEM_PROMPT);
     return createTextStreamResponse({ stream });
   } catch (error) {
-    return new Response('Internal server error', { status: 500 });
+    const message =
+      error instanceof Error ? error.message : 'Internal server error';
+    return new Response(message, { status: 500 });
   }
 }
