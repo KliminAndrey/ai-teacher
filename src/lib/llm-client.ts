@@ -87,7 +87,9 @@ export async function callGroq(
 
             try {
               const parsed = JSON.parse(data);
-              const content = parsed.choices?.[0]?.delta?.content ?? '';
+              const content = (parsed.choices?.[0]?.delta?.content ?? '')
+                .replace(/\n/g, '\\n')
+                .replace(/\r/g, '\\r');
               if (!content) continue;
 
               tokenCount++;
