@@ -448,4 +448,4 @@
 - Производственный сервер перезапущен, curl-запрос на код бинарного поиска возвращает валидный JSON с `codeBlock`.
 
 **Коммиты:**
-- `345a8b4` fix: preserve codeBlock on board after streaming via lastCodeBlock
+- `738c719` fix: preserve codeBlock on board after streaming via lastCodeBlock
