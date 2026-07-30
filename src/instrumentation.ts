@@ -1,4 +1,3 @@
-import { writeFileSync } from 'fs';
 import { logger } from '@/lib/logger';
 
 export async function onRequestError(
@@ -9,8 +8,9 @@ export async function onRequestError(
   logger.error({ err, request, context }, 'Unhandled server error');
 }
 
-export function register() {
+export async function register() {
   try {
+    const { writeFileSync } = await import('fs');
     writeFileSync('/tmp/ai-teacher.log', '');
     logger.info('Log file /tmp/ai-teacher.log cleared for new session');
   } catch {
