@@ -223,3 +223,41 @@
 
 **Примечания для пользователя:**
 - Контрольная точка пройдена. Можно переходить к Этапу 9 (подсветка кода на доске).
+
+### Этап 11. Структурированное логирование (pino) + фикс бага стриминга
+**Дата:** 2026-07-30
+
+**Цель:** Заменить рандомные `console.log` на структурированные логи на сервере и клиенте; исправить баг склейки JSON-чанков.
+
+**Изменения:**
+- Установлены `pino`, `pino-pretty`.
+- Создан `src/lib/logger.ts` — `getLogger(context?)` на базе pino:
+  - production: чистый JSON (для Vercel/Datadog).
+  - development: pino-pretty с цветным human-readable выводом.
+  - Уровень: `debug` в dev, `info` в prod.
+- Создан `src/lib/clientLogger.ts` — `logDebug/info/warn/error` с префиксом `[client]` для консоли браузера.
+- Создан `src/instrumentation.ts` — `register()` для логирования и `onRequestError` для глобальных ошибок.
+- **Фикс бага стриминга** в `src/lib/llm-client.ts`:
+  - **Было:** yield целых JSON-объектов; клиентский `useObject` склеивал их в невалидную строку (JSON + JSON), парсинг падал после первого чанка.
+  - **Стало:** yield сырых токенов `content` из Groq; `useObject` аккумулирует единый валидный JSON.
+  - Добавлены pino-логи: старт/конец стрима, кол-во токенов, ошибки парсинга SSE.
+- Добавлены pino-логи в `src/app/api/chat/route.ts` (с `requestId` на каждый запрос).
+- Добавлены clientLogger-логи в `src/hooks/useChatStream.ts`, `src/components/Chat.tsx`, `src/store/useAppStore.ts`.
+- Обновлена AGENT-документация (архитектура, план, правила).
+
+**Результаты тестирования:**
+- `npm run build` — успешно, TypeScript-ошибок нет.
+- Интеграционный тест через curl:
+  - pino-логи на сервере: `Chat API request received`, `Processing chat request`, `Calling Groq API`, `Groq API call successful` — все с корректным контекстом (requestId, module, messageCount).
+  - Ответ: `{"pose":"idle","speech":"Привет!...","codeBlock":""}` — единый валидный JSON, баг стриминга исправлен.
+- Клиентский `[client]`-логгер проверен: `console.log('[client][INFO] ...')` выводится корректно.
+
+**Проблемы:** Нет.
+
+**Коммиты:**
+- `2ef3c0f` feat: add structured logging with pino and fix streaming bug
+
+**Примечания для пользователя:**
+- Этап 11 завершён. Логирование работает и на сервере, и на клиенте.
+- Баг стриминга исправлен — теперь `llm-client` отдаёт сырые токены, а `useObject` на клиенте корректно аккумулирует JSON.
+- Можно переходить к Этапу 12 (чистка и финальная отладка) и далее к деплою.
