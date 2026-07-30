@@ -50,20 +50,26 @@ export function useChatStream() {
 
           accumulated += decoder.decode(value, { stream: true });
 
-          try {
-            const parsed = JSON.parse(accumulated) as TeacherResponse;
-            parseCount++;
-            logDebug('Chat: JSON parsed', {
-              count: parseCount,
-              speechLen: parsed.speech?.length ?? 0,
-            });
-            useAppStore.getState().updateStreamingResponse({
-              speech: parsed.speech,
-              pose: parsed.pose,
-              codeBlock: parsed.codeBlock,
-            });
-          } catch {
-            // partial JSON — ещё не готов, ждём следующих токенов
+          const jsonStart = accumulated.indexOf('{');
+          const jsonEnd = accumulated.lastIndexOf('}') + 1;
+          if (jsonStart !== -1 && jsonEnd > jsonStart) {
+            try {
+              const parsed = JSON.parse(
+                accumulated.slice(jsonStart, jsonEnd)
+              ) as TeacherResponse;
+              parseCount++;
+              logDebug('Chat: JSON parsed', {
+                count: parseCount,
+                speechLen: parsed.speech?.length ?? 0,
+              });
+              useAppStore.getState().updateStreamingResponse({
+                speech: parsed.speech,
+                pose: parsed.pose,
+                codeBlock: parsed.codeBlock,
+              });
+            } catch {
+              // partial/invalid JSON — ждём следующих токенов
+            }
           }
         }
 
