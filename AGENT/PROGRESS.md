@@ -472,3 +472,23 @@
 **Примечания для пользователя:**
 - При подозрении на неработающие изменения всегда проверять, какой процесс и билд реально обслуживает порт 3000.
 - `ps aux | grep next` и `ss -tlnp | grep 3000` — основные инструменты диагностики.
+
+### Деплой на Vercel
+**Дата:** 2026-07-31
+
+**Результат:** Приложение доступно по адресу **https://aiteacher-sepia.vercel.app** (HTTP 200).
+
+**Процесс:**
+- Установлен git remote `origin git@github.com:KliminAndrey/ai-teacher.git`
+- Закоммичены и запущены последние изменения (instrumentation dynamic import, progress update, AGENTS.md)
+- Vercel CLI: login → link project → env add GROQ_API_KEY → deploy --prod
+- Первые две попытки падали с `fetch failed` (сетевая проблема на стороне Vercel), третья — успешно
+- Сборка прошла без ошибок (одно предупреждение про `fs` в Edge Runtime — ожидаемо)
+- Build cache восстановлен на третьей попытке, ускорение с 25с до 16с
+
+**Роуты:**
+- `/` — статика (prerendered)
+- `/api/chat` — динамика (server-rendered)
+
+**Коммиты:**
+- `a67300f` — последний перед деплоем
