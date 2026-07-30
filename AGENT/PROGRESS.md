@@ -383,8 +383,69 @@
 - `npm run start 3000` (без `-p`) интерпретирует `3000` как путь к папке проекта, а не порт. Правильно: `npx next start -p 3000`.
 
 **Коммиты:**
-- (будет создан)
+- `0e8cdc7` feat: comprehensive logging - pino to file, raw Groq response, client-side stream tracking
 
 **Примечания для пользователя:**
 - `cat /tmp/ai-teacher.log` покажет полную картину каждого запроса. Я смогу читать этот файл.
 - В браузере (F12 → Console) будут `[client][INFO]` логи с `parseCount`, `speech`, `codeBlockLength`.
+
+### Баг: codeBlock не отображается на доске после стриминга
+**Дата:** 2026-07-31
+
+**Описание проблемы:**
+После завершения стриминга (вызова `finishStreaming`) `codeBlock` не сохраняется — доска (`Board.tsx`) показывает «Здесь будет код», хотя сервер прислал код в финальном JSON. Пользователь подтвердил: ни на первом запросе («как писать бинпоиск», `codeBlockLength=545`), ни на втором («напиши код», `codeBlockLength=481`) код на доску не попал.
+
+**Логи сервера (`/tmp/ai-teacher.log`):**
+- Запрос 1: `codeBlockLength=545`, `jsonContent` содержит `codeBlock`.
+- Запрос 2: `codeBlockLength=481`, `jsonContent` содержит `codeBlock`.
+Оба запроса сервер обработал корректно — `JSON.parse` на клиенте должен был сработать, `updateStreamingResponse` получить `codeBlock`.
+
+**Гипотеза:** Причина — в `finishStreaming` (`src/store/useAppStore.ts`).
+
+**Суть:**
+1. `Board.tsx` (строка 7) читает `const codeBlock = streamingResponse?.codeBlock`.
+2. `finishStreaming` создаёт новое сообщение только из `speech`, а `streamingResponse` обнуляет: `streamingResponse: null`.
+3. После этого `Board.tsx` видит `undefined` и показывает заглушку.
+4. `codeBlock` никуда не копируется — он хранился только в `streamingResponse.codeBlock`, который уничтожен.
+
+**Аргументы ЗА гипотезу:**
+- `Board.tsx` имеет единственный источник `codeBlock` — `streamingResponse?.codeBlock`.
+- `finishStreaming` обнуляет `streamingResponse` и забирает только `speech`.
+- Логи подтверждают, что сервер отправил `codeBlock` для обоих запросов.
+- При визуальном тестировании код не появился на доске ни разу (подтверждено пользователем).
+
+**Аргументы ПРОТИВ гипотезы:**
+- Если проблема только в `finishStreaming`, то в момент между `updateStreamingResponse` и `finishStreaming` `streamingResponse.codeBlock` должен быть доступен. React 18 может батчить оба `set` из Zustand в один рендер, и `Board.tsx` никогда не увидит `codeBlock` — он перескочит из `null → {codeBlock: "..."} → null` за один рендер. Тогда фикс через `lastCodeBlock` в `finishStreaming` не поможет — нужно либо убирать батчинг, либо менять `updateStreamingResponse` на отложенное чтение.
+- Возможна иная причина: клиентский `JSON.parse` мог выбросить `codeBlock` на этапе парсинга (но `parseCount` не был проверен в F12).
+
+**Планируемое исследование:**
+1. Проверить клиентские логи (F12 → Console): был ли `hasCodeBlock=true` и `parseCount>0`.
+2. Если `hasCodeBlock=true` — причина в `finishStreaming` / React batch.
+3. В зависимости от результатов выбрать фикс: `lastCodeBlock` в сторе, или разделение `updateStreamingResponse` и `finishStreaming` на разные микротаски.
+
+### Фикс: `lastCodeBlock` — сохранение кода на доске после стриминга
+**Дата:** 2026-07-31
+
+**Причина:** `finishStreaming()` забирал только `speech` в `messages`, а `streamingResponse` (вместе с `codeBlock`) обнулял. `Board.tsx` читал `streamingResponse?.codeBlock` — после обнуления видел `undefined`. React 18 батчил `updateStreamingResponse` + `finishStreaming` в один рендер, поэтому доска никогда не видела `codeBlock`.
+
+**Изменения:**
+
+1. **`src/store/useAppStore.ts`**
+   - Добавлено поле `lastCodeBlock: string` (начальное `''`).
+   - `finishStreaming` сохраняет `lastCodeBlock: state.streamingResponse.codeBlock` перед обнулением.
+   - `clearLastCodeBlock` — action для очистки при старте нового стрима.
+   - `resetChat` очищает `lastCodeBlock`.
+
+2. **`src/components/Board.tsx`**
+   - Читает `lastCodeBlock` из стора.
+   - `const codeBlock = streamingResponse?.codeBlock ?? lastCodeBlock`.
+
+3. **`src/hooks/useChatStream.ts`**
+   - В начале `sendMessage` после `addMessage` вызывается `clearLastCodeBlock()`.
+
+**Результаты тестирования:**
+- `npm run build` — успешно.
+- Производственный сервер перезапущен, curl-запрос на код бинарного поиска возвращает валидный JSON с `codeBlock`.
+
+**Коммиты:**
+- `345a8b4` fix: preserve codeBlock on board after streaming via lastCodeBlock

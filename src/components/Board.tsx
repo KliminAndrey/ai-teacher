@@ -4,7 +4,8 @@ import { useAppStore } from '@/store/useAppStore';
 
 export function Board() {
   const streamingResponse = useAppStore((state) => state.streamingResponse);
-  const codeBlock = streamingResponse?.codeBlock;
+  const lastCodeBlock = useAppStore((state) => state.lastCodeBlock);
+  const codeBlock = streamingResponse?.codeBlock ?? lastCodeBlock;
 
   return (
     <div className="flex flex-col h-full p-4">

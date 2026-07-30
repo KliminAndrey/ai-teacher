@@ -11,12 +11,14 @@ interface StreamingState {
 interface AppState {
   messages: Message[];
   streamingResponse: StreamingState | null;
+  lastCodeBlock: string;
   isStreaming: boolean;
   error: string | null;
 
   addMessage: (message: Message) => void;
   updateStreamingResponse: (chunk: Partial<StreamingState>) => void;
   finishStreaming: () => void;
+  clearLastCodeBlock: () => void;
   setError: (error: string | null) => void;
   clearError: () => void;
   resetChat: () => void;
@@ -25,6 +27,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set) => ({
   messages: [],
   streamingResponse: null,
+  lastCodeBlock: '',
   isStreaming: false,
   error: null,
 
@@ -80,8 +83,11 @@ export const useAppStore = create<AppState>((set) => ({
         messages: [...state.messages, newMessage],
         streamingResponse: null,
         isStreaming: false,
+        lastCodeBlock: state.streamingResponse.codeBlock,
       };
     }),
+
+  clearLastCodeBlock: () => set({ lastCodeBlock: '' }),
 
   setError: (error) => {
     logDebug('Store: setError', { error });
@@ -94,6 +100,7 @@ export const useAppStore = create<AppState>((set) => ({
     set({
       messages: [],
       streamingResponse: null,
+      lastCodeBlock: '',
       isStreaming: false,
       error: null,
     }),

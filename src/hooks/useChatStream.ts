@@ -20,6 +20,7 @@ export function useChatStream() {
 
       const userMessage: Message = { role: 'user', content };
       useAppStore.getState().addMessage(userMessage);
+      useAppStore.getState().clearLastCodeBlock();
 
       const currentMessages = useAppStore.getState().messages;
 
